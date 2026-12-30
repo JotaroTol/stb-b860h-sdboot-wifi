@@ -2,55 +2,60 @@
 
 Toolkit untuk menjalankan **Armbian Linux** dari **MicroSD** pada **STB ZTE B860H** yang tidak memiliki eMMC atau eMMC rusak, lengkap dengan **auto-installer WiFi** dan **optimasi server 24/7**.
 
-Semua skrip bersifat **interaktif**: pengguna memilih sendiri drive, jaringan WiFi, prioritas koneksi, dan opsi optimasi. Drive sistem Windows serta SSD/HDD internal laptop **otomatis diblokir**.
+Semua skrip bersifat **interaktif** dan bisa langsung dijalankan **satu perintah dari GitHub** tanpa perlu clone atau download manual. Drive sistem Windows serta SSD/HDD internal laptop **otomatis diblokir**.
 
 ---
 
-## Fitur
-
-| Path | Fitur |
-|---|---|
-| `bootloader/uboot_HG680P-sdboot.bin` | Bootloader SD-boot untuk ZTE B860H tanpa eMMC |
-| `bootloader/aml_autoscript` | Autoscript boot langsung dari MicroSD tanpa eMMC |
-| `windows/prepare_boot_partition.ps1` | Memilih partisi BOOT eksternal (menolak Windows & disk internal), backup file asli, memasang `aml_autoscript`, dan mengatur `rootdelay` sesuai input pengguna |
-| `windows/inject_uboot_sd.ps1` | Memilih MicroSD eksternal (menolak Windows & disk internal), batas ukuran disk sesuai input, backup MBR otomatis, konfirmasi ulang huruf drive, dan verifikasi hasil tulis |
-| `linux/setup-wifi-b860h.sh` | Deteksi chipset WiFi otomatis, pilih jaringan dari daftar atau ketik manual, input password, pilih prioritas LAN vs WiFi, dan opsi auto-connect |
-| `linux/optimize-stb-24x7.sh` | Pilihan interaktif untuk ZRAM & RAM log, hemat tulis MicroSD, matikan service tidak terpakai, batas ukuran log sistem, rotasi log Docker, dan bersih cache |
-
----
-
-## Cara Pakai
+## Cara Pakai Cepat (Satu Perintah dari GitHub)
 
 ### Tahap 1 - Siapkan MicroSD di Windows
 1. **Flash** image Armbian untuk ZTE B860H ke MicroSD memakai **BalenaEtcher** atau **Rufus**.
    > Disarankan memakai MicroSD original ber-rating **A1/A2** (contoh: SanDisk SDXC, Samsung EVO Plus).
 2. Cabut-colok card reader agar partisi `BOOT` terbaca di Windows.
-3. Jalankan skrip persiapan partisi boot, lalu ikuti pilihan di layar:
+3. Buka **PowerShell (Run as Administrator)** lalu jalankan:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\windows\prepare_boot_partition.ps1
+   irm https://raw.githubusercontent.com/JotaroTol/stb-b860h-sdboot-wifi/main/windows/run.ps1 | iex
    ```
-4. Tutup jendela File Explorer yang membuka MicroSD, lalu buka **PowerShell (Run as Administrator)** dan jalankan injector bootloader:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\windows\inject_uboot_sd.ps1
-   ```
+4. Pilih menu di layar (bisa langsung **Lengkap: Siapkan partisi BOOT + Suntik Bootloader**).
 5. Lakukan **Safely Eject**, pasang MicroSD ke STB, colok kabel LAN & adaptor daya. Tunggu sekitar 45 detik lalu login via SSH.
 
-### Tahap 2 - Aktifkan WiFi di STB (Armbian)
+### Tahap 2 - Setup WiFi & Optimasi di STB (Armbian)
+Di terminal SSH STB, jalankan satu perintah ini:
+```bash
+curl -fsSL https://raw.githubusercontent.com/JotaroTol/stb-b860h-sdboot-wifi/main/linux/run.sh | sudo bash
+```
+Pilih menu yang diinginkan:
+- **Setup WiFi** - Deteksi chipset WiFi, pilih jaringan dari daftar atau ketik manual, input password, pilih prioritas LAN vs WiFi, dan opsi auto-connect.
+- **Optimasi Server 24/7** - Pilihan interaktif untuk ZRAM & RAM log, hemat tulis MicroSD, matikan service tidak terpakai, batas ukuran log sistem, rotasi log Docker, dan bersih cache.
+- **Keduanya** - Jalankan Setup WiFi lalu lanjut Optimasi.
+
+---
+
+## Isi Repository
+
+| Path | Fitur |
+|---|---|
+| `windows/run.ps1` | Launcher satu perintah Windows (auto-pull dari GitHub + menu interaktif) |
+| `windows/prepare_boot_partition.ps1` | Memilih partisi BOOT eksternal (menolak Windows & disk internal), backup file asli, memasang `aml_autoscript`, dan mengatur `rootdelay` sesuai input pengguna |
+| `windows/inject_uboot_sd.ps1` | Memilih MicroSD eksternal (menolak Windows & disk internal), batas ukuran disk sesuai input, backup MBR otomatis, konfirmasi ulang huruf drive, dan verifikasi hasil tulis |
+| `linux/run.sh` | Launcher satu perintah Linux/Armbian (auto-pull dari GitHub + menu interaktif) |
+| `linux/setup-wifi-b860h.sh` | Deteksi chipset WiFi otomatis, pilih jaringan dari daftar atau ketik manual, input password, pilih prioritas LAN vs WiFi, dan opsi auto-connect |
+| `linux/optimize-stb-24x7.sh` | Pilihan interaktif untuk ZRAM & RAM log, hemat tulis MicroSD, matikan service tidak terpakai, batas ukuran log sistem, rotasi log Docker, dan bersih cache |
+| `bootloader/uboot_HG680P-sdboot.bin` | Bootloader SD-boot untuk ZTE B860H tanpa eMMC |
+| `bootloader/aml_autoscript` | Autoscript boot langsung dari MicroSD tanpa eMMC |
+
+### Cara Manual (Jika Sudah Download / Clone)
+**Windows** (PowerShell di dalam folder repo):
+```powershell
+cd stb-b860h-sdboot-wifi
+powershell -ExecutionPolicy Bypass -File .\windows\prepare_boot_partition.ps1
+powershell -ExecutionPolicy Bypass -File .\windows\inject_uboot_sd.ps1
+```
+**Linux (STB):**
 ```bash
 sudo bash linux/setup-wifi-b860h.sh
-```
-Fitur:
-- Konfirmasi sebelum menginstall driver atau firmware.
-- Deteksi chipset WiFi internal maupun USB WiFi dongle.
-- Pilih WiFi dari daftar hasil scan atau ketik nama WiFi (SSID) manual.
-- Pilih prioritas koneksi (LAN tetap utama atau WiFi utama).
-- Pilihan auto-connect saat STB restart.
-
-### Tahap 3 - Optimasi Server 24/7 (Opsional)
-```bash
 sudo bash linux/optimize-stb-24x7.sh
 ```
-Kamu bisa memilih semua opsi sekaligus atau memilih satu per satu (termasuk ukuran batas log sistem dan rotasi log Docker).
 
 ---
 
