@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "=================================================="
-echo "   Auto Setup WiFi ZTE B860H (Armbian)            "
+echo "   Auto Setup WiFi ZTE B860H - by JotaroTech      "
 echo "=================================================="
 
 # 1. Wajib root
@@ -214,7 +214,7 @@ nmcli con modify "${WIFI_SSID}" connection.autoconnect "${AUTOCONNECT}" ipv4.rou
 
 echo ""
 echo "=================================================="
-echo "  SELESAI! Status Koneksi Jaringan:               "
+echo "  SELESAI! (by JotaroTech) Status Jaringan:       "
 ip -4 -brief addr show | grep -E "wlan|wlx|eth" || ip -4 -brief addr
 echo "=================================================="
 echo "[NOTE] Jika suatu saat kernel Armbian naik versi, jalankan ulang skrip ini"

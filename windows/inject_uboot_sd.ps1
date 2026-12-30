@@ -126,7 +126,7 @@ function Assert-DriveAllowed {
 }
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "  Injector Bootloader MicroSD - ZTE B860H         " -ForegroundColor Cyan
+Write-Host "  Injector Bootloader MicroSD - by JotaroTech     " -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "Drive Windows dan SSD/HDD internal otomatis diblokir." -ForegroundColor Yellow
 Write-Host ""
@@ -412,6 +412,6 @@ try {
 
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host " SUCCESS! Bootloader berhasil disuntik ke MicroSD." -ForegroundColor Green
+Write-Host " SUCCESS! Bootloader berhasil disuntik (JotaroTech)" -ForegroundColor Green
 Write-Host " Lakukan Safely Eject drive ${DriveLetter}: lalu pasang ke STB B860H." -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green

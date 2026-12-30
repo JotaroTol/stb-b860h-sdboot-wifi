@@ -18,7 +18,7 @@ $extractDir = Join-Path $workRoot "src"
 $repoDir    = Join-Path $extractDir "$repoName-$branch"
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "   STB ZTE B860H Toolkit (GitHub Auto-Pull)       " -ForegroundColor Cyan
+Write-Host "   STB ZTE B860H Toolkit by JotaroTech            " -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -54,7 +54,7 @@ if ($menu -in @('1', '3')) {
 
 # 3. Unduh & ekstrak repo terbaru dari GitHub
 Write-Host ""
-Write-Host "Mengunduh versi terbaru dari GitHub..." -ForegroundColor Cyan
+Write-Host "[JotaroTech] Mengunduh versi terbaru dari GitHub..." -ForegroundColor Cyan
 if (Test-Path -LiteralPath $workRoot) {
     Remove-Item -LiteralPath $workRoot -Recurse -Force
 }
@@ -67,7 +67,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoDir "windows\prepare_boot_parti
     Write-Host "ERROR: Struktur file dari GitHub tidak lengkap." -ForegroundColor Red
     return
 }
-Write-Host "[OK] Berhasil mengunduh ke: $repoDir" -ForegroundColor Green
+Write-Host "[JotaroTech] OK - Berhasil mengunduh ke: $repoDir" -ForegroundColor Green
 Write-Host ""
 
 # 4. Jalankan skrip sesuai pilihan user
@@ -91,7 +91,7 @@ try {
     if (Test-Path -LiteralPath $mbrBackup) {
         $safeBackup = Join-Path $env:USERPROFILE "b860h_disk_mbr_backup.bin"
         Copy-Item -LiteralPath $mbrBackup -Destination $safeBackup -Force
-        Write-Host "[INFO] Backup MBR asli disimpan di: $safeBackup" -ForegroundColor Cyan
+        Write-Host "[JotaroTech] Backup MBR asli disimpan di: $safeBackup" -ForegroundColor Cyan
     }
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

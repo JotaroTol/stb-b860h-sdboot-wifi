@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "=================================================="
-echo "   Optimasi STB B860H 24/7                        "
+echo "   Optimasi STB B860H 24/7 - by JotaroTech        "
 echo "=================================================="
 
 if [ "${EUID}" -ne 0 ]; then
@@ -104,7 +104,7 @@ if ${APPLY_ALL} || ask_yn "6. Bersihkan cache paket apt?"; then
 fi
 
 echo ""
-echo "=== STATUS AKHIR ==="
+echo "=== STATUS AKHIR (JotaroTech) ==="
 free -h
 if [ -x /usr/sbin/zramctl ]; then /usr/sbin/zramctl; fi
 awk '{printf "Suhu CPU: %.1f C\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true

@@ -112,7 +112,7 @@ function Assert-DriveAllowed {
 }
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "  Persiapan Partisi Boot MicroSD - ZTE B860H      " -ForegroundColor Cyan
+Write-Host "  Persiapan Partisi Boot MicroSD - by JotaroTech  " -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "Drive Windows dan SSD/HDD internal otomatis diblokir." -ForegroundColor Yellow
 Write-Host ""
@@ -244,4 +244,4 @@ Write-Host ""
 Write-Host "Isi uEnv.txt sekarang:" -ForegroundColor Cyan
 Write-Host $raw
 Write-Host ""
-Write-Host "Selesai! Lanjut jalankan windows\inject_uboot_sd.ps1 sebagai Administrator." -ForegroundColor Cyan
+Write-Host "[JotaroTech] Selesai! Lanjut jalankan windows\inject_uboot_sd.ps1 sebagai Administrator." -ForegroundColor Cyan

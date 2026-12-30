@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "=================================================="
-echo "   STB ZTE B860H Toolkit (GitHub Auto-Pull)       "
+echo "   STB ZTE B860H Toolkit by JotaroTech            "
 echo "=================================================="
 
 if [ "${EUID}" -ne 0 ]; then
@@ -28,7 +28,7 @@ if [ ! -r /dev/tty ]; then
   exit 1
 fi
 
-echo "[*] Mengunduh versi terbaru dari GitHub..."
+echo "[JotaroTech] Mengunduh versi terbaru dari GitHub..."
 if command -v curl >/dev/null 2>&1; then
   curl -fsSL "${TAR_URL}" | tar -xz -C "${WORK_DIR}"
 elif command -v wget >/dev/null 2>&1; then
@@ -42,7 +42,7 @@ if [ ! -f "${REPO_DIR}/linux/setup-wifi-b860h.sh" ]; then
   echo "[!] Gagal mengunduh file skrip dari GitHub."
   exit 1
 fi
-echo "[OK] File terbaru siap digunakan."
+echo "[JotaroTech] OK - File terbaru siap digunakan."
 echo ""
 
 echo "Pilih tindakan:"

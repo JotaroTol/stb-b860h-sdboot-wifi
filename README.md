@@ -1,4 +1,4 @@
-# ZTE B860H V2.1 (Tanpa eMMC) - Armbian SD-Boot + Auto WiFi Toolkit
+# ZTE B860H V2.1 (Tanpa eMMC) - Armbian SD-Boot + Auto WiFi Toolkit by JotaroTech
 
 Toolkit untuk menjalankan **Armbian Linux** dari **MicroSD** pada **STB ZTE B860H** yang tidak memiliki eMMC atau eMMC rusak, lengkap dengan **auto-installer WiFi** dan **optimasi server 24/7**.
 
@@ -35,10 +35,10 @@ Pilih menu yang diinginkan:
 
 | Path | Fitur |
 |---|---|
-| `windows/run.ps1` | Launcher satu perintah Windows (auto-pull dari GitHub + menu interaktif) |
+| `windows/run.ps1` | Launcher satu perintah Windows by JotaroTech (menu interaktif) |
 | `windows/prepare_boot_partition.ps1` | Memilih partisi BOOT eksternal (menolak Windows & disk internal), backup file asli, memasang `aml_autoscript`, dan mengatur `rootdelay` sesuai input pengguna |
 | `windows/inject_uboot_sd.ps1` | Memilih MicroSD eksternal (menolak Windows & disk internal), batas ukuran disk sesuai input, backup MBR otomatis, konfirmasi ulang huruf drive, dan verifikasi hasil tulis |
-| `linux/run.sh` | Launcher satu perintah Linux/Armbian (auto-pull dari GitHub + menu interaktif) |
+| `linux/run.sh` | Launcher satu perintah Linux/Armbian by JotaroTech (menu interaktif) |
 | `linux/setup-wifi-b860h.sh` | Deteksi chipset WiFi otomatis, pilih jaringan dari daftar atau ketik manual, input password, pilih prioritas LAN vs WiFi, dan opsi auto-connect |
 | `linux/optimize-stb-24x7.sh` | Pilihan interaktif untuk ZRAM & RAM log, hemat tulis MicroSD, matikan service tidak terpakai, batas ukuran log sistem, rotasi log Docker, dan bersih cache |
 | `bootloader/uboot_HG680P-sdboot.bin` | Bootloader SD-boot untuk ZTE B860H tanpa eMMC |
