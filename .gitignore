@@ -1,0 +1,5 @@
+disk_mbr_backup.bin
+*.bak
+*.log
+.DS_Store
+Thumbs.db
