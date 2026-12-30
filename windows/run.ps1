@@ -81,9 +81,14 @@ Write-Host "[JotaroTech] OK - Berhasil mengunduh ke: $repoDir" -ForegroundColor 
 Write-Host ""
 
 # 3. Jalankan skrip sesuai pilihan user
+$runSucceeded = $false
 try {
     if ($menu -in @('1', '2')) {
+        $global:LASTEXITCODE = 0
         & (Join-Path $repoDir "windows\prepare_boot_partition.ps1")
+        if ($LASTEXITCODE -ne 0) {
+            throw "Persiapan partisi BOOT gagal atau dibatalkan."
+        }
     }
 
     if ($menu -eq '1') {
@@ -93,15 +98,34 @@ try {
     }
 
     if ($menu -in @('1', '3')) {
+        $global:LASTEXITCODE = 0
         & (Join-Path $repoDir "windows\inject_uboot_sd.ps1")
+        if ($LASTEXITCODE -ne 0) {
+            throw "Injeksi bootloader gagal atau dibatalkan."
+        }
     }
+
+    $runSucceeded = $true
+} catch {
+    Write-Host "[JotaroTech] Proses tidak selesai: $($_.Exception.Message)" -ForegroundColor Yellow
 } finally {
-    # Simpan folder backup MBR jika ada, bersihkan file unduhan sementara lainnya
-    $mbrBackup = Join-Path $repoDir "windows\disk_mbr_backup.bin"
-    if (Test-Path -LiteralPath $mbrBackup) {
-        $safeBackup = Join-Path $env:USERPROFILE "b860h_disk_mbr_backup.bin"
-        Copy-Item -LiteralPath $mbrBackup -Destination $safeBackup -Force
-        Write-Host "[JotaroTech] Backup MBR asli disimpan di: $safeBackup" -ForegroundColor Cyan
+    $mbrBackup  = Join-Path $repoDir "windows\disk_mbr_backup.bin"
+    $safeBackup = Join-Path $env:USERPROFILE "b860h_disk_mbr_backup.bin"
+
+    if ($runSucceeded) {
+        if (Test-Path -LiteralPath $safeBackup) {
+            Remove-Item -LiteralPath $safeBackup -Force -ErrorAction SilentlyContinue
+        }
+        Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host ""
+        Write-Host "[JotaroTech] Semua file instalasi sementara & backup telah dibersihkan." -ForegroundColor Green
+    } else {
+        # Jika gagal/error, simpan backup MBR sementara untuk jaga-jaga
+        if (Test-Path -LiteralPath $mbrBackup) {
+            Copy-Item -LiteralPath $mbrBackup -Destination $safeBackup -Force
+            Write-Host "[JotaroTech] Backup MBR disimpan sementara untuk pemulihan di: $safeBackup" -ForegroundColor Yellow
+        }
+        Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "[JotaroTech] File unduhan sementara dibersihkan." -ForegroundColor Cyan
     }
-    Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

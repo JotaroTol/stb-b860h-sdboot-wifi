@@ -341,9 +341,10 @@ $volPath       = "\\.\${DriveLetter}:"
 $diskPath      = "\\.\PhysicalDrive$diskNum"
 $mbrBackupPath = Join-Path $PSScriptRoot "disk_mbr_backup.bin"
 
-$hVol      = $null
-$hDisk     = $null
-$volLocked = $false
+$hVol               = $null
+$hDisk              = $null
+$volLocked          = $false
+$injectionSucceeded = $false
 
 try {
     Write-Host "Mengunci & me-dismount volume $volPath ..."
@@ -409,6 +410,7 @@ try {
         }
     }
     Write-Host "[OK] Verifikasi penulisan selesai dan cocok!" -ForegroundColor Green
+    $injectionSucceeded = $true
 
     [uint32]$updRet = 0
     [void][RawDiskHelper]::DeviceIoControl($hDisk, [RawDiskHelper]::IOCTL_DISK_UPDATE_PROPERTIES, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$updRet, [IntPtr]::Zero)
@@ -420,6 +422,10 @@ try {
             [void][RawDiskHelper]::DeviceIoControl($hVol, [RawDiskHelper]::FSCTL_UNLOCK_VOLUME, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$unRet, [IntPtr]::Zero)
         }
         $hVol.Close()
+    }
+    if ($injectionSucceeded -and (Test-Path -LiteralPath $mbrBackupPath)) {
+        Remove-Item -LiteralPath $mbrBackupPath -Force -ErrorAction SilentlyContinue
+        Write-Host "[JotaroTech] File backup MBR sementara dibersihkan." -ForegroundColor Green
     }
 }
 

@@ -258,6 +258,18 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($uEnvPath, $raw, $utf8NoBom)
 
 Write-Host "[OK] uEnv.txt diperbarui dengan rootdelay=$rootDelay." -ForegroundColor Green
+
+# Hapus file backup sementara di partisi BOOT agar bersih
+if ((Test-Path -LiteralPath $dstAs) -and (Test-Path -LiteralPath $uEnvPath)) {
+    if (Test-Path -LiteralPath $bakAs) {
+        Remove-Item -LiteralPath $bakAs -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $uEnvBak) {
+        Remove-Item -LiteralPath $uEnvBak -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host "[JotaroTech] File backup sementara di partisi BOOT dibersihkan." -ForegroundColor Green
+}
+
 Write-Host ""
 Write-Host "Isi uEnv.txt sekarang:" -ForegroundColor Cyan
 Write-Host $raw
