@@ -11,6 +11,24 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Otomatis minta akses Administrator (UAC) jika belum elevated
+$identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "[JotaroTech] Meminta akses Administrator (UAC)..." -ForegroundColor Yellow
+    try {
+        $elevArgs = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+        if (-not [string]::IsNullOrWhiteSpace($DriveLetter)) {
+            $elevArgs += @('-DriveLetter', $DriveLetter)
+        }
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $elevArgs | Out-Null
+        Write-Host "[JotaroTech] Jendela Administrator dibuka. Silakan lanjutkan di jendela baru." -ForegroundColor Green
+    } catch {
+        Write-Host "[JotaroTech] Akses Administrator dibatalkan atau gagal dibuka." -ForegroundColor Red
+    }
+    exit 0
+}
+
 function Test-SafeExternalPartition {
     param(
         [Parameter(Mandatory = $true)]

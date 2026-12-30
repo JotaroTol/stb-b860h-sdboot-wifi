@@ -12,7 +12,7 @@ Semua skrip bersifat **interaktif** dan bisa langsung dijalankan **satu perintah
 1. **Flash** image Armbian untuk ZTE B860H ke MicroSD memakai **BalenaEtcher** atau **Rufus**.
    > Disarankan memakai MicroSD original ber-rating **A1/A2** (contoh: SanDisk SDXC, Samsung EVO Plus).
 2. Cabut-colok card reader agar partisi `BOOT` terbaca di Windows.
-3. Buka **PowerShell (Run as Administrator)** lalu jalankan:
+3. Buka **PowerShell** (skrip akan otomatis meminta izin Administrator / UAC jika belum), lalu jalankan:
    ```powershell
    irm https://raw.githubusercontent.com/JotaroTol/stb-b860h-sdboot-wifi/main/windows/run.ps1 | iex
    ```

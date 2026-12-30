@@ -131,12 +131,25 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host "Drive Windows dan SSD/HDD internal otomatis diblokir." -ForegroundColor Yellow
 Write-Host ""
 
-# 1. Wajib Administrator
+# 1. Otomatis minta akses Administrator (UAC) jika belum elevated
 $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host "ERROR: Skrip ini harus dijalankan sebagai Administrator (Run as Administrator)." -ForegroundColor Red
-    exit 1
+    Write-Host "[JotaroTech] Meminta akses Administrator (UAC)..." -ForegroundColor Yellow
+    try {
+        $elevArgs = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+        if (-not [string]::IsNullOrWhiteSpace($DriveLetter)) {
+            $elevArgs += @('-DriveLetter', $DriveLetter)
+        }
+        if ($MaxDiskGB -gt 0) {
+            $elevArgs += @('-MaxDiskGB', "$MaxDiskGB")
+        }
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $elevArgs | Out-Null
+        Write-Host "[JotaroTech] Jendela Administrator dibuka. Silakan lanjutkan di jendela baru." -ForegroundColor Green
+    } catch {
+        Write-Host "[JotaroTech] Akses Administrator dibatalkan atau gagal dibuka." -ForegroundColor Red
+    }
+    exit 0
 }
 
 # 2. Verifikasi binary bootloader

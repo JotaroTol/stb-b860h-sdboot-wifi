@@ -11,6 +11,28 @@ $ErrorActionPreference = 'Stop'
 $repoOwner  = 'JotaroTol'
 $repoName   = 'stb-b860h-sdboot-wifi'
 $branch     = 'main'
+$rawRunUrl  = "https://raw.githubusercontent.com/$repoOwner/$repoName/$branch/windows/run.ps1"
+
+# Otomatis minta akses Administrator (UAC) jika belum elevated
+$identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "[JotaroTech] Meminta akses Administrator (UAC)..." -ForegroundColor Yellow
+    try {
+        if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
+            $elevArgs = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+        } else {
+            $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm '$rawRunUrl' | iex"
+            $elevArgs = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`"")
+        }
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $elevArgs | Out-Null
+        Write-Host "[JotaroTech] Jendela Administrator dibuka. Silakan lanjutkan di jendela baru." -ForegroundColor Green
+    } catch {
+        Write-Host "[JotaroTech] Akses Administrator dibatalkan atau gagal dibuka." -ForegroundColor Red
+    }
+    return
+}
+
 $zipUrl     = "https://github.com/$repoOwner/$repoName/archive/refs/heads/$branch.zip"
 $workRoot   = Join-Path $env:TEMP "$repoName-runner"
 $zipPath    = Join-Path $workRoot "$repoName.zip"
@@ -40,19 +62,7 @@ if ($menu -notin @('1', '2', '3')) {
     return
 }
 
-# 2. Cek hak Administrator jika akan menyuntik bootloader
-if ($menu -in @('1', '3')) {
-    $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        Write-Host ""
-        Write-Host "ERROR: Opsi ini membutuhkan PowerShell Run as Administrator." -ForegroundColor Red
-        Write-Host "Buka PowerShell (Run as Administrator) lalu jalankan ulang perintah yang sama." -ForegroundColor Yellow
-        return
-    }
-}
-
-# 3. Unduh & ekstrak repo terbaru dari GitHub
+# 2. Unduh & ekstrak repo terbaru dari GitHub
 Write-Host ""
 Write-Host "[JotaroTech] Mengunduh versi terbaru dari GitHub..." -ForegroundColor Cyan
 if (Test-Path -LiteralPath $workRoot) {
@@ -70,7 +80,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoDir "windows\prepare_boot_parti
 Write-Host "[JotaroTech] OK - Berhasil mengunduh ke: $repoDir" -ForegroundColor Green
 Write-Host ""
 
-# 4. Jalankan skrip sesuai pilihan user
+# 3. Jalankan skrip sesuai pilihan user
 try {
     if ($menu -in @('1', '2')) {
         & (Join-Path $repoDir "windows\prepare_boot_partition.ps1")
