@@ -1,66 +1,98 @@
-# ZTE B860H V2.1 (Tanpa eMMC) — Armbian SD-Boot + Auto WiFi Toolkit
+# ZTE B860H V2.1 (Tanpa eMMC) - Armbian SD-Boot + Auto WiFi Toolkit
 
-Toolkit lengkap dan teruji untuk menjalankan **Armbian Linux (Debian 13 Trixie, Kernel `6.12.120-ophub`)** sepenuhnya dari **MicroSD** pada **STB ZTE B860H V1/V2/V2.1 (Amlogic S905X, RAM 2 GB)** dalam kondisi **tanpa eMMC / eMMC mati**, lengkap dengan **auto-installer WiFi** dan **optimasi server 24/7**.
+Toolkit untuk menjalankan **Armbian Linux** dari **MicroSD** pada **STB ZTE B860H** yang tidak memiliki eMMC atau eMMC rusak, lengkap dengan **auto-installer WiFi** dan **optimasi server 24/7**.
+
+Semua skrip bersifat **interaktif**: pengguna memilih sendiri drive, jaringan WiFi, prioritas koneksi, dan opsi optimasi. Drive sistem Windows serta SSD/HDD internal laptop **otomatis diblokir**.
 
 ---
 
-## Isi Repository
+## Fitur
 
-| Path | Fungsi |
+| Path | Fitur |
 |---|---|
-| `bootloader/uboot_HG680P-sdboot.bin` | Signed/encrypted Amlogic GXL SD-boot bootloader (4 MB, FIP ToC `0xAA640001` di `0xC200`) |
-| `bootloader/aml_autoscript` | Autoscript bebas eMMC (`358` byte, tanpa `saveenv`, langsung boot `uEnv.txt` dari `mmc 0:1`) |
-| `windows/prepare_boot_partition.ps1` | Cek `zImage` `text_offset`, backup & pasang `aml_autoscript`, tambahkan `rootdelay=10` (Unix LF, tanpa BOM) |
-| `windows/inject_uboot_sd.ps1` | Suntik bootloader ke sektor `0..8191` MicroSD dengan safety guard ketat + backup MBR + read-back verification |
-| `linux/setup-wifi-b860h.sh` | Auto-setup WiFi B860H (deteksi `RTL8189FS` / `RTL8189ES` / `BCM4330` / USB dongle, `make -j2`, `--depth 1`, `modules-load.d`, `route-metric 600` agar LAN tetap utama) |
-| `linux/optimize-stb-24x7.sh` | Optimasi server 24/7 (ZRAM + RAM log + `sysctl` 60s writeback + matikan service idle + batas journal 25 MB + rotasi log Docker) |
+| `bootloader/uboot_HG680P-sdboot.bin` | Bootloader SD-boot untuk ZTE B860H tanpa eMMC |
+| `bootloader/aml_autoscript` | Autoscript boot langsung dari MicroSD tanpa eMMC |
+| `windows/prepare_boot_partition.ps1` | Memilih partisi BOOT eksternal (menolak Windows & disk internal), backup file asli, memasang `aml_autoscript`, dan mengatur `rootdelay` sesuai input pengguna |
+| `windows/inject_uboot_sd.ps1` | Memilih MicroSD eksternal (menolak Windows & disk internal), batas ukuran disk sesuai input, backup MBR otomatis, konfirmasi ulang huruf drive, dan verifikasi hasil tulis |
+| `linux/setup-wifi-b860h.sh` | Deteksi chipset WiFi otomatis, pilih jaringan dari daftar atau ketik manual, input password, pilih prioritas LAN vs WiFi, dan opsi auto-connect |
+| `linux/optimize-stb-24x7.sh` | Pilihan interaktif untuk ZRAM & RAM log, hemat tulis MicroSD, matikan service tidak terpakai, batas ukuran log sistem, rotasi log Docker, dan bersih cache |
 
 ---
 
-## Cara Pakai Cepat
+## Cara Pakai
 
-### Tahap 1 — Siapkan MicroSD di Windows
-1. **Flash** image Armbian S905X B860H (contoh: `Armbian_26.11.0_amlogic_s905x-b860h_trixie_6.12.120_server_*.img.gz`) ke MicroSD menggunakan **BalenaEtcher** atau **Rufus**.
+### Tahap 1 - Siapkan MicroSD di Windows
+1. **Flash** image Armbian untuk ZTE B860H ke MicroSD memakai **BalenaEtcher** atau **Rufus**.
    > Disarankan memakai MicroSD original ber-rating **A1/A2** (contoh: SanDisk SDXC, Samsung EVO Plus).
-2. Cabut-colok card reader agar partisi FAT32 `BOOT` terbaca di Windows (misal drive **`E:`**).
-3. Jalankan skrip persiapan partisi boot:
+2. Cabut-colok card reader agar partisi `BOOT` terbaca di Windows.
+3. Jalankan skrip persiapan partisi boot, lalu ikuti pilihan di layar:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\windows\prepare_boot_partition.ps1 -DriveLetter E
+   powershell -ExecutionPolicy Bypass -File .\windows\prepare_boot_partition.ps1
    ```
-4. Tutup jendela File Explorer yang membuka `E:`, lalu buka **PowerShell (Run as Administrator)** dan suntikkan bootloader:
+4. Tutup jendela File Explorer yang membuka MicroSD, lalu buka **PowerShell (Run as Administrator)** dan jalankan injector bootloader:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\windows\inject_uboot_sd.ps1 -DriveLetter E
+   powershell -ExecutionPolicy Bypass -File .\windows\inject_uboot_sd.ps1
    ```
-5. Lakukan **Safely Eject** pada drive `E:`, pasang MicroSD ke STB, colok kabel LAN & adaptor daya. Tunggu ~45 detik lalu login SSH (`root` / `1234`).
+5. Lakukan **Safely Eject**, pasang MicroSD ke STB, colok kabel LAN & adaptor daya. Tunggu sekitar 45 detik lalu login via SSH.
 
-### Tahap 2 — Aktifkan WiFi di STB (Armbian)
+### Tahap 2 - Aktifkan WiFi di STB (Armbian)
 ```bash
 sudo bash linux/setup-wifi-b860h.sh
 ```
-Fitur yang sudah dioptimasi:
-- Otomatis mengaktifkan `NetworkManager`, `wpa_supplicant`, dan `rfkill unblock wifi`.
-- Mendeteksi chipset SDIO (`f179` RTL8189FS, `8179` RTL8189ES, `4330` BCM4330) maupun USB WiFi dongle.
-- Menggunakan `git clone --depth 1` dan `make -j2` (aman untuk RAM 2 GB).
-- Menyimpan autoload di `/etc/modules-load.d/<driver>.conf` & membersihkan `/tmp` setelah selesai.
-- Menetapkan **`ipv4.route-metric 600`** agar kabel **LAN (`eth0`) tetap menjadi koneksi utama** dan WiFi menjadi cadangan otomatis.
-- Mendukung mode non-interaktif: `sudo WIFI_SSID="NamaWiFi" WIFI_PASS="Password" bash linux/setup-wifi-b860h.sh`.
+Fitur:
+- Konfirmasi sebelum menginstall driver atau firmware.
+- Deteksi chipset WiFi internal maupun USB WiFi dongle.
+- Pilih WiFi dari daftar hasil scan atau ketik nama WiFi (SSID) manual.
+- Pilih prioritas koneksi (LAN tetap utama atau WiFi utama).
+- Pilihan auto-connect saat STB restart.
 
-> **Catatan:** Jika kernel Armbian diperbarui ke versi baru, jalankan ulang `setup-wifi-b860h.sh` untuk meng-compile ulang modul `.ko` sesuai kernel baru.
-
-### Tahap 3 — Optimasi Server 24/7 (Opsional)
+### Tahap 3 - Optimasi Server 24/7 (Opsional)
 ```bash
 sudo bash linux/optimize-stb-24x7.sh
 ```
+Kamu bisa memilih semua opsi sekaligus atau memilih satu per satu (termasuk ukuran batas log sistem dan rotasi log Docker).
 
 ---
 
-## Peringatan & Catatan Keamanan
-- **Jangan** flash bootloader unsigned ke eMMC internal unit retail (`eFuse keynum is 4`). Toolkit ini hanya menulis ke **sektor awal MicroSD**, bukan eMMC.
-- `windows/inject_uboot_sd.ps1` hanya berjalan pada disk **USB/SD**, **MBR**, ukuran **4..256 GB**, dengan **offset Partisi 1 >= 4 MB**.
-- Untuk pemakaian 24/7, disarankan menambah **kipas mini 5V USB** (atau kipas 12V di jalur 5V USB agar senyap) mengarah ke heatsink S905X.
+## Kompatibilitas
+
+### Works (Sudah Diuji & Berhasil)
+- **Perangkat:** ZTE B860H V2.1 (tanpa eMMC)
+- **OS:** Armbian Debian 13 Trixie (Kernel `6.12.120-ophub`)
+- **WiFi:** Realtek RTL8189FS / RTL8189FTV
+- **MicroSD:** SanDisk SDXC 128 GB
+
+### Not Works (Tidak Didukung / Gagal)
+- **WiFi:** MediaTek MT7668 SDIO pada kernel Linux 6.x (solusi: pakai USB WiFi dongle seperti MT7601U / RTL8188EUS)
+- **Bootloader:** Flashing bootloader unsigned ke eMMC internal unit retail
+
+### Unknown (Belum Diuji)
+- ZTE B860H V1 / V2 selain V2.1
+- STB tipe lain (contoh: Fiberhome HG680P)
+- Chipset WiFi Realtek RTL8189ES / RTL8189ETV
+- Chipset WiFi Broadcom / Ampak AP6330 (BCM4330)
+- Versi Armbian atau kernel selain `6.12.120-ophub`
+- USB WiFi dongle selain yang disebutkan di atas
+
+---
+
+## Beritahu Kami!
+
+Sudah mencoba toolkit ini di STB atau chipset lain? **Beritahu kami** lewat [Issues](https://github.com/JotaroTol/stb-b860h-sdboot-wifi/issues) atau **Pull Request** dengan info:
+- Model & revisi STB
+- Chipset WiFi
+- Versi Armbian & kernel
+- Status: **Works** / **Not Works** (lampirkan error jika ada)
+
+---
+
+## Peringatan
+- Toolkit ini hanya menulis ke **MicroSD eksternal**, bukan eMMC internal.
+- Skrip Windows hanya menampilkan dan mengizinkan disk eksternal (USB/SD) yang bukan drive Windows.
+- Untuk pemakaian 24/7, disarankan menambah kipas pendingin mini (contoh: kipas 5V USB atau kipas 12V di jalur 5V USB agar senyap).
 
 ## Kredit & Referensi
-- Bootloader `uboot_HG680P-sdboot.bin` & metode bypass SD-boot: [`trefeon/STB_B860H`](https://github.com/trefeon/STB_B860H)
-- Driver Realtek RTL8189FS / RTL8189ES Linux: [`jwrdegoede/rtl8189ES_linux`](https://github.com/jwrdegoede/rtl8189ES_linux)
+- Bootloader & metode SD-boot: [`trefeon/STB_B860H`](https://github.com/trefeon/STB_B860H)
+- Driver Realtek RTL8189FS / RTL8189ES: [`jwrdegoede/rtl8189ES_linux`](https://github.com/jwrdegoede/rtl8189ES_linux)
 - Firmware Broadcom BCM4330: [`armbian/firmware`](https://github.com/armbian/firmware)
 - Image OS Armbian Amlogic: [`ophub/amlogic-s9xxx-armbian`](https://github.com/ophub/amlogic-s9xxx-armbian)

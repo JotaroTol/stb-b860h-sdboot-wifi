@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "=================================================="
-echo "   Auto Setup WiFi ZTE B860H (Armbian Optimized)  "
+echo "   Auto Setup WiFi ZTE B860H (Armbian)            "
 echo "=================================================="
 
 # 1. Wajib root
@@ -11,14 +11,21 @@ if [ "${EUID}" -ne 0 ]; then
   exit 1
 fi
 
+confirm() {
+  local prompt="$1"
+  local ans
+  read -r -p "${prompt} [y/n]: " ans
+  [[ "${ans}" =~ ^[Yy]$ ]]
+}
+
 # Pastikan NetworkManager & wpa_supplicant aktif, radio tidak terblokir
 systemctl enable --now NetworkManager wpa_supplicant >/dev/null 2>&1 || true
 command -v rfkill >/dev/null 2>&1 && rfkill unblock wifi 2>/dev/null || true
 
-# Helper compile driver Realtek RTL8189FS / RTL8189ES (hemat RAM: -j2 + --depth 1)
+# Helper install driver Realtek RTL8189FS / RTL8189ES
 install_rtl8189() {
-  local BRANCH="$1"   # rtl8189fs atau master (untuk 8189es)
-  local MODNAME="$2"  # 8189fs atau 8189es
+  local BRANCH="$1"
+  local MODNAME="$2"
   local KVER
   KVER="$(uname -r)"
   local BUILD_DIR="/tmp/rtl8189ES_linux"
@@ -29,6 +36,11 @@ install_rtl8189() {
   elif modprobe "${MODNAME}" 2>/dev/null; then
     echo "[OK] Driver ${MODNAME} berhasil diload."
     return 0
+  fi
+
+  if ! confirm "Install & compile driver ${MODNAME} sekarang?"; then
+    echo "Dibatalkan oleh pengguna."
+    exit 0
   fi
 
   echo "[*] Memeriksa kernel headers untuk ${KVER}..."
@@ -42,7 +54,7 @@ install_rtl8189() {
   apt-get update -qq
   apt-get install -y build-essential git bc bison flex libssl-dev
 
-  echo "[*] Mengunduh source (--depth 1) & compile ${MODNAME} (branch: ${BRANCH}, -j2)..."
+  echo "[*] Mengunduh source & compile ${MODNAME}..."
   rm -rf "${BUILD_DIR}"
   git clone --depth 1 -b "${BRANCH}" https://github.com/jwrdegoede/rtl8189ES_linux.git "${BUILD_DIR}"
   cd "${BUILD_DIR}"
@@ -61,18 +73,21 @@ install_rtl8189() {
   depmod -a "${KVER}"
   modprobe "${MODNAME}"
 
-  # Autoload standar systemd / Debian Trixie
   mkdir -p /etc/modules-load.d
   echo "${MODNAME}" > "/etc/modules-load.d/${MODNAME}.conf"
 
-  # Bersihkan folder build sementara agar MicroSD tetap lega
   cd /
   rm -rf "${BUILD_DIR}"
-  echo "[OK] Driver ${MODNAME} terpasang, aktif, dan autoload diset!"
+  echo "[OK] Driver ${MODNAME} terpasang dan aktif!"
 }
 
 # Helper firmware Broadcom AP6330 (BCM4330)
 install_bcm4330() {
+  if ! confirm "Install firmware Broadcom AP6330 (BCM4330) sekarang?"; then
+    echo "Dibatalkan oleh pengguna."
+    exit 0
+  fi
+
   echo "[*] Memasang firmware Broadcom AP6330 (BCM4330)..."
   mkdir -p /lib/firmware/brcm
   apt-get update -qq
@@ -112,8 +127,8 @@ else
 
   elif echo "${SDIO_INFO}" | grep -qi "7668"; then
     echo "[!] Terdeteksi: MediaTek MT7668 (0x7668)."
-    echo "    Chip MT7668 SDIO tidak didukung stabil di kernel Linux 6.x."
-    echo "    Solusi: gunakan USB WiFi dongle (MT7601U / RTL8188EUS)."
+    echo "    Chip MT7668 SDIO belum didukung stabil di kernel Linux 6.x."
+    echo "    Solusi: gunakan USB WiFi dongle (contoh MT7601U / RTL8188EUS)."
     exit 1
 
   else
@@ -131,25 +146,61 @@ nmcli radio wifi on
 sleep 2
 nmcli dev wifi rescan 2>/dev/null || true
 sleep 2
+
+mapfile -t SSID_LIST < <(nmcli -t -f SSID dev wifi list | awk 'NF && !seen[$0]++')
 echo "--------------------------------------------------"
-nmcli dev wifi list
+if [ "${#SSID_LIST[@]}" -gt 0 ]; then
+  for i in "${!SSID_LIST[@]}"; do
+    echo "  [$((i + 1))] ${SSID_LIST[$i]}"
+  done
+else
+  echo "  (Belum ada jaringan terdeteksi otomatis)"
+fi
 echo "--------------------------------------------------"
 
-# 4. Input SSID & password (atau lewat env WIFI_SSID / WIFI_PASS)
+# 4. Input SSID & password dari user
 if [ -z "${WIFI_SSID:-}" ]; then
-  read -r -p "Masukkan Nama WiFi (SSID): " WIFI_SSID
+  read -r -p "Pilih nomor WiFi atau ketik Nama WiFi (SSID): " SSID_INPUT
+  if [[ "${SSID_INPUT}" =~ ^[0-9]+$ ]] && [ "${SSID_INPUT}" -ge 1 ] && [ "${SSID_INPUT}" -le "${#SSID_LIST[@]}" ]; then
+    WIFI_SSID="${SSID_LIST[$((SSID_INPUT - 1))]}"
+  else
+    WIFI_SSID="${SSID_INPUT}"
+  fi
 fi
+
 if [ -z "${WIFI_SSID}" ]; then
   echo "[!] Nama WiFi tidak boleh kosong."
   exit 1
 fi
 
 if [ -z "${WIFI_PASS+x}" ]; then
-  read -r -s -p "Masukkan Password (kosongkan & Enter jika tanpa password): " WIFI_PASS
+  read -r -s -p "Masukkan Password untuk '${WIFI_SSID}' (kosongkan & Enter jika tanpa password): " WIFI_PASS
   echo ""
 fi
 
-# 5. Konek & atur auto-connect (route-metric 600 agar LAN eth0 tetap prioritas utama!)
+# 5. Pilih prioritas koneksi
+echo ""
+echo "Pilih prioritas koneksi jaringan:"
+echo "  [1] LAN (eth0) tetap utama, WiFi jadi cadangan"
+echo "  [2] WiFi jadi koneksi utama"
+read -r -p "Pilihan [1/2]: " PRIO_CHOICE
+case "${PRIO_CHOICE}" in
+  1) ROUTE_METRIC=600 ;;
+  2) ROUTE_METRIC=100 ;;
+  *)
+    echo "[!] Pilihan harus 1 atau 2."
+    exit 1
+    ;;
+esac
+
+# 6. Pilih auto-connect
+if confirm "Aktifkan auto-connect saat STB restart?"; then
+  AUTOCONNECT="yes"
+else
+  AUTOCONNECT="no"
+fi
+
+# 7. Konek & simpan profil
 nmcli con delete "${WIFI_SSID}" 2>/dev/null || true
 
 echo "[*] Menyambungkan ke '${WIFI_SSID}'..."
@@ -159,12 +210,12 @@ else
   nmcli dev wifi connect "${WIFI_SSID}" password "${WIFI_PASS}"
 fi
 
-nmcli con modify "${WIFI_SSID}" connection.autoconnect yes ipv4.route-metric 600
+nmcli con modify "${WIFI_SSID}" connection.autoconnect "${AUTOCONNECT}" ipv4.route-metric "${ROUTE_METRIC}"
 
 echo ""
 echo "=================================================="
-echo "  SELESAI! Status Koneksi WiFi (LAN tetap utama): "
+echo "  SELESAI! Status Koneksi Jaringan:               "
 ip -4 -brief addr show | grep -E "wlan|wlx|eth" || ip -4 -brief addr
 echo "=================================================="
 echo "[NOTE] Jika suatu saat kernel Armbian naik versi, jalankan ulang skrip ini"
-echo "       untuk meng-compile ulang modul .ko sesuai kernel baru."
+echo "       untuk memasang ulang driver sesuai kernel baru."

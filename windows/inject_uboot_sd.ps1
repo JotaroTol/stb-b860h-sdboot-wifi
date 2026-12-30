@@ -1,23 +1,135 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Menyuntikkan signed Amlogic GXL SD-boot bootloader (uboot_HG680P-sdboot.bin)
-    ke sektor awal 0..8191 MicroSD Armbian untuk ZTE B860H V1/V2/V2.1 tanpa eMMC,
-    sambil mempertahankan tabel partisi MBR (byte 442..511) dan signature 0x55 0xAA.
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\windows\inject_uboot_sd.ps1 -DriveLetter E
+    Menyuntikkan bootloader SD-boot (uboot_HG680P-sdboot.bin) ke MicroSD eksternal
+    untuk STB ZTE B860H tanpa eMMC, dengan tetap menjaga tabel partisi MBR.
+    Hanya mengizinkan drive eksternal (USB/SD) dan menolak partisi Windows/disk internal.
 #>
 param(
     [Parameter(Mandatory = $false)]
-    [ValidatePattern('^[A-Za-z]$')]
-    [string]$DriveLetter = 'E',
+    [string]$DriveLetter,
 
     [Parameter(Mandatory = $false)]
-    [int]$MaxDiskGB = 256
+    [int]$MaxDiskGB = 0
 )
 
 $ErrorActionPreference = 'Stop'
-$DriveLetter = $DriveLetter.ToUpper()
+
+function Test-SafeExternalPartition {
+    param(
+        [Parameter(Mandatory = $true)]
+        [Microsoft.Management.Infrastructure.CimInstance]$Partition,
+        [Parameter(Mandatory = $true)]
+        [Microsoft.Management.Infrastructure.CimInstance]$Disk
+    )
+
+    if (-not $Partition.DriveLetter) { return $false }
+
+    $letter = ([string]$Partition.DriveLetter).ToUpper()
+    $sysDrive = if ($env:SystemDrive) { $env:SystemDrive.TrimEnd(':').ToUpper() } else { 'C' }
+
+    if ($letter -eq $sysDrive) { return $false }
+    if ($Partition.IsBoot -or $Partition.IsSystem) { return $false }
+    if ($Disk.IsBoot -or $Disk.IsSystem) { return $false }
+    if ($Disk.BusType -notin @('USB', 'SD')) { return $false }
+    if ($Disk.PartitionStyle -ne 'MBR') { return $false }
+    if (Test-Path -LiteralPath "${letter}:\Windows\System32") { return $false }
+
+    return $true
+}
+
+function Get-ExternalBootCandidates {
+    $results = @()
+    $disks = Get-Disk | Where-Object {
+        $_.BusType -in @('USB', 'SD') -and
+        $_.PartitionStyle -eq 'MBR' -and
+        (-not $_.IsBoot) -and
+        (-not $_.IsSystem)
+    }
+    foreach ($d in $disks) {
+        $parts = Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object {
+            Test-SafeExternalPartition -Partition $_ -Disk $d
+        }
+        foreach ($p in $parts) {
+            $vol = Get-Volume -Partition $p -ErrorAction SilentlyContinue
+            $label = if ($vol -and $vol.FileSystemLabel) { $vol.FileSystemLabel } else { "(tanpa label)" }
+            $fs = if ($vol -and $vol.FileSystem) { $vol.FileSystem } else { "-" }
+            $results += [PSCustomObject]@{
+                DriveLetter  = ([string]$p.DriveLetter).ToUpper()
+                Label        = $label
+                FileSystem   = $fs
+                DiskNumber   = $d.Number
+                FriendlyName = $d.FriendlyName
+                BusType      = $d.BusType
+                SizeGB       = [math]::Round($d.Size / 1GB, 2)
+            }
+        }
+    }
+    return $results
+}
+
+function Assert-DriveAllowed {
+    param(
+        [string]$Letter,
+        [int]$ExpectedSize,
+        [int]$LimitGB
+    )
+
+    if ($Letter -notmatch '^[A-Za-z]$') {
+        throw "Huruf drive tidak valid: '$Letter'. Masukkan 1 huruf saja (contoh: E)."
+    }
+    $L = $Letter.ToUpper()
+    $sysDrive = if ($env:SystemDrive) { $env:SystemDrive.TrimEnd(':').ToUpper() } else { 'C' }
+
+    if ($L -eq $sysDrive) {
+        throw "DITOLAK: Drive ${L}: adalah drive sistem Windows!"
+    }
+
+    $part = Get-Partition -DriveLetter $L -ErrorAction SilentlyContinue
+    if (-not $part) {
+        throw "Drive ${L}: tidak ditemukan. Pastikan MicroSD sudah terpasang."
+    }
+    $disk = $part | Get-Disk -ErrorAction Stop
+
+    if ($part.IsBoot -or $part.IsSystem -or $disk.IsBoot -or $disk.IsSystem) {
+        throw "DITOLAK: Drive ${L}: adalah partisi boot/sistem!"
+    }
+    if ($disk.BusType -notin @('USB', 'SD')) {
+        throw "DITOLAK: Drive ${L}: berada di disk internal ($($disk.BusType)). Hanya disk eksternal USB/SD yang diizinkan!"
+    }
+    if ($disk.PartitionStyle -ne 'MBR') {
+        throw "DITOLAK: Drive ${L}: bukan MBR (PartitionStyle=$($disk.PartitionStyle))."
+    }
+    if (Test-Path -LiteralPath "${L}:\Windows\System32") {
+        throw "DITOLAK: Drive ${L}: terdeteksi berisi folder Windows!"
+    }
+
+    $sizeGB = [math]::Round($disk.Size / 1GB, 2)
+    if ($sizeGB -lt 4) {
+        throw "DITOLAK: Ukuran disk $sizeGB GB terlalu kecil (minimal 4 GB)."
+    }
+    if ($LimitGB -gt 0 -and $sizeGB -gt $LimitGB) {
+        throw "DITOLAK: Ukuran disk $sizeGB GB melebihi batas maksimal yang Anda tentukan ($LimitGB GB)."
+    }
+
+    $part1 = Get-Partition -DiskNumber $disk.Number | Where-Object { $_.PartitionNumber -eq 1 } | Select-Object -First 1
+    if (-not $part1 -or $part1.Offset -lt $ExpectedSize) {
+        throw "DITOLAK: Ruang kosong sebelum Partisi 1 ($($part1.Offset) byte) lebih kecil dari ukuran bootloader ($ExpectedSize byte)."
+    }
+
+    return [PSCustomObject]@{
+        DriveLetter = $L
+        Partition   = $part1
+        Disk        = $disk
+        SizeGB      = $sizeGB
+    }
+}
+
+Write-Host "==================================================" -ForegroundColor Cyan
+Write-Host "  Injector Bootloader MicroSD - ZTE B860H         " -ForegroundColor Cyan
+Write-Host "==================================================" -ForegroundColor Cyan
+Write-Host "Drive Windows dan SSD/HDD internal otomatis diblokir." -ForegroundColor Yellow
+Write-Host ""
 
 # 1. Wajib Administrator
 $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -36,34 +148,78 @@ if (-not (Test-Path -LiteralPath $ubootPath)) {
 }
 
 $ubootBytes   = [System.IO.File]::ReadAllBytes($ubootPath)
-$expectedSize = 4194304 # 4 MB (8192 sektor x 512 byte)
+$expectedSize = 4194304
 if ($ubootBytes.Length -ne $expectedSize) {
-    Write-Host "ERROR: Ukuran uboot_HG680P-sdboot.bin tidak valid ($($ubootBytes.Length) byte, harus $expectedSize byte)." -ForegroundColor Red
+    Write-Host "ERROR: Ukuran uboot_HG680P-sdboot.bin tidak valid ($($ubootBytes.Length) byte)." -ForegroundColor Red
     exit 1
 }
 
-# Verifikasi header FIP ToC Amlogic GXL di offset 0xC200: 01 00 64 AA 78 56 34 12
 $expectedFip = [byte[]]@(0x01, 0x00, 0x64, 0xAA, 0x78, 0x56, 0x34, 0x12)
 for ($i = 0; $i -lt $expectedFip.Length; $i++) {
     if ($ubootBytes[0xC200 + $i] -ne $expectedFip[$i]) {
-        Write-Host "ERROR: Magic FIP ToC pada offset 0xC200 tidak cocok! Dibatalkan." -ForegroundColor Red
+        Write-Host "ERROR: File bootloader tidak valid atau rusak! Dibatalkan." -ForegroundColor Red
         exit 1
     }
 }
-Write-Host "[OK] Bootloader terverifikasi: $ubootPath ($($ubootBytes.Length) byte, FIP 0xAA640001)" -ForegroundColor Green
+Write-Host "[OK] Bootloader terverifikasi: $ubootPath" -ForegroundColor Green
+Write-Host ""
 
-# 3. Deteksi disk & safety guards ketat
-try {
-    $targetPart = Get-Partition -DriveLetter $DriveLetter -ErrorAction Stop
-    $targetDisk = $targetPart | Get-Disk -ErrorAction Stop
-} catch {
-    Write-Host "ERROR: Drive ${DriveLetter}: tidak ditemukan. Pastikan MicroSD sudah tercolok." -ForegroundColor Red
-    exit 1
+# 3. Pilih drive eksternal (user wajib memilih, tidak ada default)
+if ([string]::IsNullOrWhiteSpace($DriveLetter)) {
+    $candidates = @(Get-ExternalBootCandidates)
+    if ($candidates.Count -eq 0) {
+        Write-Host "ERROR: Tidak ada drive eksternal (USB/SD) MBR yang terdeteksi." -ForegroundColor Red
+        Write-Host "Colokkan MicroSD via card reader lalu jalankan ulang skrip ini." -ForegroundColor Yellow
+        exit 1
+    }
+
+    Write-Host "Daftar drive eksternal yang tersedia:" -ForegroundColor Green
+    for ($i = 0; $i -lt $candidates.Count; $i++) {
+        $c = $candidates[$i]
+        Write-Host ("  [{0}] {1}:  | Label: {2} | FS: {3} | Disk #{4} - {5} ({6} GB, {7})" -f ($i + 1), $c.DriveLetter, $c.Label, $c.FileSystem, $c.DiskNumber, $c.FriendlyName, $c.SizeGB, $c.BusType)
+    }
+    Write-Host ""
+
+    while ($true) {
+        $choice = (Read-Host "Pilih nomor atau huruf drive eksternal (ketik Q untuk batal)").Trim()
+        if ($choice -match '^[Qq]$') {
+            Write-Host "Dibatalkan oleh pengguna." -ForegroundColor Yellow
+            exit 0
+        }
+        if ($choice -match '^\d+$') {
+            $idx = [int]$choice - 1
+            if ($idx -ge 0 -and $idx -lt $candidates.Count) {
+                $DriveLetter = $candidates[$idx].DriveLetter
+                break
+            }
+            Write-Host "Nomor di luar daftar. Coba lagi." -ForegroundColor Yellow
+            continue
+        }
+        try {
+            $check = Assert-DriveAllowed -Letter $choice -ExpectedSize $expectedSize -LimitGB 0
+            $DriveLetter = $check.DriveLetter
+            break
+        } catch {
+            Write-Host $_.Exception.Message -ForegroundColor Red
+        }
+    }
 }
 
-$diskNum = $targetDisk.Number
-$sizeGB  = [math]::Round($targetDisk.Size / 1GB, 2)
-$part1   = Get-Partition -DiskNumber $diskNum | Where-Object { $_.PartitionNumber -eq 1 } | Select-Object -First 1
+if ($MaxDiskGB -le 0) {
+    $maxInput = (Read-Host "Masukkan batas ukuran maksimal disk eksternal dalam GB (contoh: 256)").Trim()
+    if ($maxInput -notmatch '^\d+$' -or [int]$maxInput -lt 4) {
+        Write-Host "ERROR: Batas ukuran harus angka bulat minimal 4 GB." -ForegroundColor Red
+        exit 1
+    }
+    $MaxDiskGB = [int]$maxInput
+}
+
+$target      = Assert-DriveAllowed -Letter $DriveLetter -ExpectedSize $expectedSize -LimitGB $MaxDiskGB
+$DriveLetter = $target.DriveLetter
+$targetDisk  = $target.Disk
+$part1       = $target.Partition
+$diskNum     = $targetDisk.Number
+$sizeGB      = $target.SizeGB
 
 Write-Host ""
 Write-Host "=== TARGET DISK DETECTED ===" -ForegroundColor Cyan
@@ -73,36 +229,17 @@ Write-Host "  Bus Type       : $($targetDisk.BusType)"
 Write-Host "  PartitionStyle : $($targetDisk.PartitionStyle)"
 Write-Host "  Size           : $sizeGB GB"
 Write-Host "  Drive Letter   : ${DriveLetter}:"
-if ($part1) {
-    Write-Host "  Partition 1    : Offset $($part1.Offset) byte (Sector $($part1.Offset / 512))"
-}
+Write-Host "  Partition 1    : Offset $($part1.Offset) byte (Sector $($part1.Offset / 512))"
 Write-Host "============================" -ForegroundColor Cyan
-
-if ($targetDisk.BusType -notin @('USB', 'SD')) {
-    Write-Host "ERROR: Guard gagal - BusType '$($targetDisk.BusType)' bukan USB atau SD!" -ForegroundColor Red
-    exit 1
-}
-if ($targetDisk.PartitionStyle -ne 'MBR') {
-    Write-Host "ERROR: Guard gagal - PartitionStyle '$($targetDisk.PartitionStyle)' bukan MBR!" -ForegroundColor Red
-    exit 1
-}
-if ($sizeGB -lt 4 -or $sizeGB -gt $MaxDiskGB) {
-    Write-Host "ERROR: Guard gagal - Ukuran disk $sizeGB GB di luar rentang aman (4..$MaxDiskGB GB)!" -ForegroundColor Red
-    exit 1
-}
-if (-not $part1 -or $part1.Offset -lt $expectedSize) {
-    Write-Host "ERROR: Guard gagal - Offset Partition 1 ($($part1.Offset)) lebih kecil dari $expectedSize byte!" -ForegroundColor Red
-    exit 1
-}
-
 Write-Host ""
-$confirm = Read-Host "Ketik Y lalu Enter untuk menyuntikkan bootloader ke PhysicalDrive$diskNum (${DriveLetter}:)"
-if ($confirm -ne 'Y' -and $confirm -ne 'y') {
-    Write-Host "Dibatalkan oleh pengguna." -ForegroundColor Yellow
+
+$confirm = (Read-Host "Untuk konfirmasi, ketik ulang huruf drive target ('$DriveLetter') lalu Enter").Trim().ToUpper()
+if ($confirm -ne $DriveLetter) {
+    Write-Host "Konfirmasi tidak cocok. Dibatalkan oleh pengguna." -ForegroundColor Yellow
     exit 0
 }
 
-# 4. P/Invoke helper untuk I/O sektor-aligned terkunci
+# 4. P/Invoke helper untuk I/O raw disk
 $csharp = @"
 using System;
 using System.IO;
@@ -209,7 +346,7 @@ try {
             $volLocked = $true
             Write-Host "[OK] Volume $volPath dikunci."
         } else {
-            Write-Host "WARNING: FSCTL_LOCK_VOLUME gagal (tutup jendela Explorer ${DriveLetter}: jika terbuka). Melanjutkan dismount..." -ForegroundColor Yellow
+            Write-Host "WARNING: Tutup jendela Explorer ${DriveLetter}: jika masih terbuka. Melanjutkan dismount..." -ForegroundColor Yellow
         }
         [void][RawDiskHelper]::DeviceIoControl($hVol, [RawDiskHelper]::FSCTL_DISMOUNT_VOLUME, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$ret, [IntPtr]::Zero)
         Write-Host "[OK] Volume $volPath di-dismount."
@@ -228,30 +365,24 @@ try {
         throw "Gagal membuka $diskPath (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"
     }
 
-    # Backup MBR asli & verifikasi 0x55 0xAA
     $origMbr = [RawDiskHelper]::ReadAt($hDisk, 0, 512)
     if ($origMbr[510] -ne 0x55 -or $origMbr[511] -ne 0xAA) {
         throw ("Signature MBR asli tidak valid: {0:X2} {1:X2} (harus 55 AA)" -f $origMbr[510], $origMbr[511])
     }
     [System.IO.File]::WriteAllBytes($mbrBackupPath, $origMbr)
-    Write-Host "[OK] Backup MBR asli disimpan: $mbrBackupPath (sig 55 AA)"
+    Write-Host "[OK] Backup MBR asli disimpan: $mbrBackupPath"
 
-    # Gabung buffer 4 MB:
-    # [0..441]       = bootloader[0..441] (nol bersih, aman untuk ARM BootROM)
-    # [442..511]     = MBR asli[442..511] (tabel partisi + 0x55 0xAA tetap utuh)
-    # [512..4194303] = bootloader[512..4194303] (BL2 + FIP)
     $merged = New-Object byte[] $expectedSize
     [System.Buffer]::BlockCopy($ubootBytes, 0, $merged, 0, 442)
     [System.Buffer]::BlockCopy($origMbr, 442, $merged, 442, 70)
     [System.Buffer]::BlockCopy($ubootBytes, 512, $merged, 512, $expectedSize - 512)
 
-    Write-Host "Menulis $expectedSize byte (sektor 0..8191) ke $diskPath ..."
+    Write-Host "Menulis bootloader ke $diskPath ..."
     [RawDiskHelper]::WriteChunked($hDisk, 0, $merged, 65536)
     if (-not [RawDiskHelper]::FlushFileBuffers($hDisk)) {
         throw "FlushFileBuffers gagal (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"
     }
 
-    # Read-back verification (0..1023 & 0xC200..0xC20F)
     $verifyHead = [RawDiskHelper]::ReadAt($hDisk, 0, 1024)
     for ($i = 0; $i -lt 1024; $i++) {
         if ($verifyHead[$i] -ne $merged[$i]) {
@@ -261,10 +392,10 @@ try {
     $verifyFip = [RawDiskHelper]::ReadAt($hDisk, 0xC200, 512)
     for ($i = 0; $i -lt 16; $i++) {
         if ($verifyFip[$i] -ne $merged[0xC200 + $i]) {
-            throw ("Verifikasi FIP gagal pada offset 0x{0:X}: terbaca 0x{1:X2}, harus 0x{2:X2}" -f (0xC200 + $i), $verifyFip[$i], $merged[0xC200 + $i])
+            throw ("Verifikasi gagal pada offset 0x{0:X}: terbaca 0x{1:X2}, harus 0x{2:X2}" -f (0xC200 + $i), $verifyFip[$i], $merged[0xC200 + $i])
         }
     }
-    Write-Host "[OK] Verifikasi read-back byte-for-byte LOLOS (MBR 55 AA utuh, BL2 di 0x200, FIP ToC di 0xC200)!" -ForegroundColor Green
+    Write-Host "[OK] Verifikasi penulisan selesai dan cocok!" -ForegroundColor Green
 
     [uint32]$updRet = 0
     [void][RawDiskHelper]::DeviceIoControl($hDisk, [RawDiskHelper]::IOCTL_DISK_UPDATE_PROPERTIES, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$updRet, [IntPtr]::Zero)
@@ -281,6 +412,6 @@ try {
 
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host " SUCCESS! Bootloader S905X berhasil disuntik ke MicroSD." -ForegroundColor Green
+Write-Host " SUCCESS! Bootloader berhasil disuntik ke MicroSD." -ForegroundColor Green
 Write-Host " Lakukan Safely Eject drive ${DriveLetter}: lalu pasang ke STB B860H." -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
